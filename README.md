@@ -50,6 +50,13 @@ Os dados originais são mantidos separados dos dados processados. As funções d
 
 - [Arquitetura do projeto](docs/architecture.md)
 
+## Ambiente de desenvolvimento
+
+- Python 3.15.2
+- Fedora Linux
+- Visual Studio Code
+- Jupyter Notebook
+
 ## Status
 
 Em desenvolvimento.
