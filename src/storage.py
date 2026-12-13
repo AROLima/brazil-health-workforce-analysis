@@ -22,10 +22,18 @@ def save_parquet(
     )
 
 
-def load_parquet(path: Path) -> pd.DataFrame:
-    """Carrega um arquivo Parquet."""
+def load_parquet(
+    path: Path,
+    schema: dict[str, str] | None = None
+) -> pd.DataFrame:
+    """Carrega um arquivo Parquet e aplica um esquema opcional."""
 
-    return pd.read_parquet(
+    df = pd.read_parquet(
         path,
         engine="pyarrow"
     )
+
+    if schema is not None:
+        df = df.astype(schema)
+
+    return df
