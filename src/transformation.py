@@ -1,6 +1,10 @@
 import pandas as pd
 
 
+# ============================================================
+# Configurações territoriais
+# ============================================================
+
 REGION_CODES = {
     "1": "Norte",
     "2": "Nordeste",
@@ -31,14 +35,19 @@ CAPITAL_CODES = {
 }
 
 
-MUNICIPALITY_SCHEMA = {
-    "codigo_municipio": "string",
-    "codigo_ibge": "string",
-    "nome_municipio": "string",
-    "uf": "string",
-    "regiao": "string",
-    "is_capital": "bool"
+MUNICIPALITIES_INSTALLED_2013 = {
+    "150475",
+    "421265",
+    "422000",
+    "431454",
+    "500627"
 }
+
+
+# ============================================================
+# Configurações das categorias profissionais
+# ============================================================
+
 MEDICAL_COLUMNS = [
     "Numerador - Méd.diagn./terap",
     "Numerador - Médicos Cirurg.",
@@ -65,14 +74,46 @@ OCCUPATION_NAMES = [
 ]
 
 
-MUNICIPALITIES_INSTALLED_2013 = {
-    "150475",
-    "421265",
-    "422000",
-    "431454",
-    "500627"
+# ============================================================
+# Esquemas de dados
+# ============================================================
+
+MUNICIPALITY_SCHEMA = {
+    "codigo_municipio": "string",
+    "codigo_ibge": "string",
+    "nome_municipio": "string",
+    "uf": "string",
+    "regiao": "string",
+    "is_capital": "bool"
 }
 
+
+ANALYTICAL_ID_COLUMNS = [
+    *MUNICIPALITY_SCHEMA.keys(),
+    "ano",
+    "populacao_estimada",
+    "multiplicador",
+    "pre_installation",
+    "all_zero_numerators"
+]
+
+
+ANALYTICAL_SCHEMA = {
+    **MUNICIPALITY_SCHEMA,
+    "ano": "int64",
+    "populacao_estimada": "int64",
+    "multiplicador": "int64",
+    "pre_installation": "bool",
+    "all_zero_numerators": "bool",
+    "categoria_profissional": "string",
+    "quantidade": "int64",
+    "densidade": "float64"
+}
+
+
+# ============================================================
+# Transformação territorial
+# ============================================================
 
 def build_municipality_dimension(
     df: pd.DataFrame
@@ -121,15 +162,10 @@ def build_municipality_dimension(
         .isin(CAPITAL_CODES)
     )
 
-    # Seleciona e organiza os atributos finais
-    dimension = dimension[[
-        "codigo_municipio",
-        "codigo_ibge",
-        "nome_municipio",
-        "uf",
-        "regiao",
-        "is_capital"
-    ]]
+    # Organiza os atributos finais
+    dimension = dimension[
+        list(MUNICIPALITY_SCHEMA)
+    ]
 
     # Valida a unicidade dos identificadores
     if dimension["codigo_municipio"].duplicated().any():
@@ -150,6 +186,10 @@ def build_municipality_dimension(
         .reset_index(drop=True)
     )
 
+
+# ============================================================
+# Integração das fontes de dados
+# ============================================================
 
 def merge_health_municipalities(
     health: pd.DataFrame,
@@ -179,6 +219,11 @@ def merge_health_municipalities(
     # Remove o atributo auxiliar de integração
     return integrated.drop(columns="_merge")
 
+
+# ============================================================
+# Construção do dataset analítico wide
+# ============================================================
+
 def build_analytical_wide(
     df: pd.DataFrame
 ) -> pd.DataFrame:
@@ -202,7 +247,7 @@ def build_analytical_wide(
         like="Numerador -"
     )
 
-    # Validação dos quantitativos profissionais
+    # Valida os quantitativos profissionais
     if occupational_counts.isna().any().any():
         raise ValueError(
             "Existem quantitativos profissionais ausentes."
@@ -213,7 +258,7 @@ def build_analytical_wide(
             "Existem quantitativos profissionais negativos."
         )
 
-    # Validação da população
+    # Valida as estimativas populacionais
     population = df[population_column]
 
     if population.isna().any() or population.le(0).any():
@@ -221,22 +266,24 @@ def build_analytical_wide(
             "Existem estimativas populacionais inválidas."
         )
 
-    # Seleção dos atributos
+    # Seleciona os atributos sem modificar a base original
     analytical = df[selected_columns].copy()
 
-    # Padronização dos nomes
+    # Padroniza os nomes dos atributos
     analytical = analytical.rename(columns={
         **OCCUPATION_COLUMNS,
         population_column: "populacao_estimada",
         "Multiplicador": "multiplicador"
     })
 
-    # Harmonização das categorias médicas
+    # Harmoniza as categorias médicas
+    # A soma não representa necessariamente médicos distintos
     analytical["medicos"] = (
         df[MEDICAL_COLUMNS].sum(axis=1)
     )
 
-    # Identificação da cobertura territorial histórica
+    # Identifica os registros anteriores à instalação
+    # administrativa dos cinco municípios
     analytical["pre_installation"] = (
         analytical["codigo_municipio"].isin(
             MUNICIPALITIES_INSTALLED_2013
@@ -244,19 +291,82 @@ def build_analytical_wide(
         & analytical["ano"].lt(2013)
     )
 
-    # Identificação dos registros com todos os
-    # numeradores originais iguais a zero
+    # Identifica registros com todos os numeradores
+    # profissionais originais iguais a zero
     analytical["all_zero_numerators"] = (
         occupational_counts.eq(0).all(axis=1)
     )
 
-    # Organização dos atributos finais
+    # Organiza os atributos finais
     return analytical[[
-        *territorial_columns,
-        "ano",
-        "populacao_estimada",
-        "multiplicador",
-        "pre_installation",
-        "all_zero_numerators",
+        *ANALYTICAL_ID_COLUMNS,
         *OCCUPATION_NAMES
     ]].reset_index(drop=True)
+
+
+# ============================================================
+# Transformação do formato wide para long
+# ============================================================
+
+def build_analytical_long(
+    df: pd.DataFrame
+) -> pd.DataFrame:
+    """Transforma as categorias profissionais para o formato long."""
+
+    analytical = df.melt(
+        id_vars=ANALYTICAL_ID_COLUMNS,
+        value_vars=OCCUPATION_NAMES,
+        var_name="categoria_profissional",
+        value_name="quantidade",
+        ignore_index=True
+    )
+
+    # Padroniza o tipo da variável categórica
+    analytical["categoria_profissional"] = (
+        analytical["categoria_profissional"]
+        .astype("string")
+    )
+
+    return analytical
+
+
+# ============================================================
+# Cálculo dos indicadores
+# ============================================================
+
+def calculate_density(
+    df: pd.DataFrame
+) -> pd.DataFrame:
+    """Calcula a densidade de trabalhadores por mil habitantes."""
+
+    analytical = df.copy()
+
+    population = analytical["populacao_estimada"]
+    multiplier = analytical["multiplicador"]
+    quantity = analytical["quantidade"]
+
+    # Valida o denominador
+    if population.isna().any() or population.le(0).any():
+        raise ValueError(
+            "Existem estimativas populacionais inválidas."
+        )
+
+    # Valida o multiplicador do indicador
+    if multiplier.isna().any() or not multiplier.eq(1000).all():
+        raise ValueError(
+            "Existem multiplicadores incompatíveis com o indicador."
+        )
+
+    # Valida o numerador
+    if quantity.isna().any() or quantity.lt(0).any():
+        raise ValueError(
+            "Existem quantitativos profissionais inválidos."
+        )
+
+    # Calcula a densidade sem arredondamento
+    analytical["densidade"] = (
+        quantity / population
+    ) * multiplier
+
+    # Aplica o esquema definitivo do dataset analítico
+    return analytical.astype(ANALYTICAL_SCHEMA)
