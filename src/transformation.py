@@ -39,6 +39,39 @@ MUNICIPALITY_SCHEMA = {
     "regiao": "string",
     "is_capital": "bool"
 }
+MEDICAL_COLUMNS = [
+    "Numerador - Méd.diagn./terap",
+    "Numerador - Médicos Cirurg.",
+    "Numerador - Médicos clínicos",
+    "Numerador - Médicos ant.clas"
+]
+
+
+OCCUPATION_COLUMNS = {
+    "Numerador - Enfermeiros": "enfermeiros",
+    "Numerador - Técn.Aux.Enferm.": "tecnicos_aux_enfermagem",
+    "Numerador - Cirurg.dentistas": "dentistas",
+    "Numerador - Psicólog/Psican.": "psicologos_psicanalistas",
+    "Numerador - Fisioterapeutas": "fisioterapeutas",
+    "Numerador - Nutricionistas": "nutricionistas",
+    "Numerador - Farmacêuticos": "farmaceuticos",
+    "Numerador - Agentes de Saúde": "agentes_saude"
+}
+
+
+OCCUPATION_NAMES = [
+    "medicos",
+    *OCCUPATION_COLUMNS.values()
+]
+
+
+MUNICIPALITIES_INSTALLED_2013 = {
+    "150475",
+    "421265",
+    "422000",
+    "431454",
+    "500627"
+}
 
 
 def build_municipality_dimension(
@@ -145,3 +178,85 @@ def merge_health_municipalities(
 
     # Remove o atributo auxiliar de integração
     return integrated.drop(columns="_merge")
+
+def build_analytical_wide(
+    df: pd.DataFrame
+) -> pd.DataFrame:
+    """Seleciona e harmoniza os atributos analíticos."""
+
+    territorial_columns = list(MUNICIPALITY_SCHEMA)
+
+    population_column = (
+        "Denominador - População estimada"
+    )
+
+    selected_columns = [
+        *territorial_columns,
+        "ano",
+        population_column,
+        "Multiplicador",
+        *OCCUPATION_COLUMNS.keys()
+    ]
+
+    occupational_counts = df.filter(
+        like="Numerador -"
+    )
+
+    # Validação dos quantitativos profissionais
+    if occupational_counts.isna().any().any():
+        raise ValueError(
+            "Existem quantitativos profissionais ausentes."
+        )
+
+    if occupational_counts.lt(0).any().any():
+        raise ValueError(
+            "Existem quantitativos profissionais negativos."
+        )
+
+    # Validação da população
+    population = df[population_column]
+
+    if population.isna().any() or population.le(0).any():
+        raise ValueError(
+            "Existem estimativas populacionais inválidas."
+        )
+
+    # Seleção dos atributos
+    analytical = df[selected_columns].copy()
+
+    # Padronização dos nomes
+    analytical = analytical.rename(columns={
+        **OCCUPATION_COLUMNS,
+        population_column: "populacao_estimada",
+        "Multiplicador": "multiplicador"
+    })
+
+    # Harmonização das categorias médicas
+    analytical["medicos"] = (
+        df[MEDICAL_COLUMNS].sum(axis=1)
+    )
+
+    # Identificação da cobertura territorial histórica
+    analytical["pre_installation"] = (
+        analytical["codigo_municipio"].isin(
+            MUNICIPALITIES_INSTALLED_2013
+        )
+        & analytical["ano"].lt(2013)
+    )
+
+    # Identificação dos registros com todos os
+    # numeradores originais iguais a zero
+    analytical["all_zero_numerators"] = (
+        occupational_counts.eq(0).all(axis=1)
+    )
+
+    # Organização dos atributos finais
+    return analytical[[
+        *territorial_columns,
+        "ano",
+        "populacao_estimada",
+        "multiplicador",
+        "pre_installation",
+        "all_zero_numerators",
+        *OCCUPATION_NAMES
+    ]].reset_index(drop=True)
