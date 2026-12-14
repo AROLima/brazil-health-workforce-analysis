@@ -18,6 +18,10 @@ htmlcov/
 data/raw/*.csv
 data/raw/*.zip
 
+# Research datasets
+!data/raw/ripsa_health_workforce.csv
+!data/raw/ibge_municipal_population.csv
+
 # Generated datasets
 data/processed/
 
