@@ -1,8 +1,8 @@
-pandas
-numpy
-matplotlib
-seaborn
-pyarrow
-requests
-geopandas
-jinja2
+pandas==2.2.3
+numpy==2.4.6
+matplotlib==3.10.0
+seaborn==0.13.2
+pyarrow==23.0.1
+requests==2.34.2
+geopandas==1.2.1
+jinja2==3.1.6

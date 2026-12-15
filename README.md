@@ -156,3 +156,11 @@ Os testes automatizados complementam as asserções do notebook. O manifesto SHA
 Os quantitativos representam registros administrativos, não necessariamente profissionais únicos. Alterações nas classificações ocupacionais podem comprometer a comparabilidade histórica, especialmente entre os agentes de saúde. A densidade mede disponibilidade registrada, não acesso efetivo ou adequação às necessidades assistenciais. Indicadores agregados podem ocultar diferenças internas aos territórios.
 
 As referências completas, o dicionário de dados e as decisões metodológicas encontram-se no [notebook da pesquisa](notebooks/mvp.ipynb).
+
+### Ambiente de execução validado
+
+- Ambiente: Google Colab
+- Python: 3.13.18
+- Dependências: versões especificadas em `requirements.txt`
+- Execução integral do notebook: concluída sem erros
+- Data da validação: 15 de dezembro de 2026
